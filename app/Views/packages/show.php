@@ -161,7 +161,7 @@ $fotoURL  = (!empty($fotoFile) && $fotoFile !== 'null')
                     <i class="fa-solid fa-pen"></i> Editar
                 </a>
             <?php endif; ?>
-            <a href="<?= base_url('packages/' . $package['id'] . '/label') ?>" target="_blank">
+            <a href="<?= base_url('tracking-label/' . $package['id']) ?>" target="_blank">
                 <i class="fa-solid fa-print"></i> Viñeta
             </a>
             <a href="<?= base_url('packages') ?>">
@@ -491,7 +491,9 @@ $fotoURL  = (!empty($fotoFile) && $fotoFile !== 'null')
 
                     <?php if (!empty($package['qr_code'])): ?>
                     <div class="mt-3">
-                        <div id="qrcode" class="d-inline-block p-2 bg-white border rounded shadow-sm"></div>
+                        <div class="d-inline-block p-2 bg-white border rounded shadow-sm">
+                            <img src="<?= base_url('qr/' . rawurlencode($package['qr_code'])) ?>" width="150" height="150" alt="QR <?= esc($package['qr_code']) ?>" style="display:block">
+                        </div>
                         <p class="text-muted mt-1 small mb-0">
                             Código: <strong><?= esc($package['qr_code']) ?></strong>
                         </p>
@@ -1083,19 +1085,5 @@ $fotoURL  = (!empty($fotoFile) && $fotoFile !== 'null')
 
     })
 </script>
-
-<?php if (!empty($package['qr_code'])): ?>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script>
-    new QRCode(document.getElementById('qrcode'), {
-        text: '<?= esc($package['qr_code']) ?>',
-        width: 150,
-        height: 150,
-        colorDark: '#1d2744',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.H
-    });
-</script>
-<?php endif; ?>
 
 <?= $this->endSection() ?>

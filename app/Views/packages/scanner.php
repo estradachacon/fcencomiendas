@@ -342,6 +342,13 @@
 }
 #photo-modal-close:hover { background: rgba(255,255,255,.25); }
 #photo-modal-caption { position: absolute; bottom: 20px; color: rgba(255,255,255,.55); font-size: .85rem; }
+
+/* Historial de seguimiento */
+.hist-list { position: relative; padding-left: 18px; }
+.hist-list::before { content: ''; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 2px; background: #e5e7eb; }
+.hist-item { position: relative; padding: 4px 0 10px; }
+.hist-dot { position: absolute; left: -18px; top: 9px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d1d5db; }
+.hist-body { background: #f9fafb; border: 1px solid #eef0f3; border-radius: 8px; padding: 7px 10px; }
 </style>
 
 <!-- ── FLASH ── -->
@@ -432,14 +439,23 @@
 
 <script>
 const STS = {
-    pendiente:    ['Pendiente',    'warning'],
-    recolectado:  ['Recolectado',  'info'],
-    en_casillero: ['En casillero', 'primary'],
-    entregado:    ['Entregado',    'success'],
-    no_retirado:  ['No retirado',  'secondary'],
-    devuelto:     ['Devuelto',     'danger'],
-    cancelado:    ['Cancelado',    'dark'],
+    pendiente:               ['Pendiente',               'warning'],
+    asignado:                ['Asignado',                'info'],
+    asignado_para_entrega:   ['Asignado para entrega',   'info'],
+    asignado_para_recolecta: ['Asignado para recolecta', 'info'],
+    recolectado:             ['Recolectado',             'info'],
+    recolecta_fallida:       ['Recolecta fallida',       'warning'],
+    en_casillero:            ['En casillero',            'primary'],
+    en_casillero_externo:    ['En casillero externo',    'primary'],
+    entregado:               ['Entregado',               'success'],
+    finalizado:              ['Finalizado',              'success'],
+    remunerado:              ['Remunerado',              'success'],
+    reenvio:                 ['Reenvío',                 'warning'],
+    no_retirado:             ['No retirado',             'danger'],
+    devuelto:                ['Devuelto',                'danger'],
+    cancelado:               ['Cancelado',               'dark'],
 };
+const stsLabel = s => STS[s] || [String(s || '—').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()), 'secondary'];
 const SVC = { 1:'Punto fijo', 2:'Personalizado', 3:'Recolecta', 4:'Casillero' };
 
 let qrReader = null;
@@ -514,7 +530,7 @@ function dispararFlash() {
 }
 
 document.getElementById('btn-manual').addEventListener('click', () => {
-    const v = document.getElementById('manual-qr').value.trim().toUpperCase();
+    const v = document.getElementById('manual-qr').value.trim();
     if (!v) return;
     cerrarCamara();
     showPanel('loading');
@@ -531,7 +547,28 @@ function renderResultado(p) {
     const fmt = v => (v != null && v !== '' && parseFloat(v) !== 0) ? '$' + parseFloat(v).toFixed(2) : '—';
     const x   = s => String(s || '—').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
-    const [sL, sC] = STS[p.estatus] || [p.estatus, 'secondary'];
+    const [sL, sC] = stsLabel(p.estatus);
+    const s2Badge  = p.estatus2 && p.estatus2 !== p.estatus
+        ? (([l, c]) => `<span class="badge bg-${c} stat-badge ms-1">${x(l)}</span>`)(stsLabel(p.estatus2))
+        : '';
+
+    const hist = p.historial || [];
+    const fFecha = f => f ? f.substring(0, 10).split('-').reverse().join('/') : '—';
+    const histHtml = hist.length
+        ? hist.map(t => {
+            const [l, c] = stsLabel(t.estado);
+            return `<div class="hist-item">
+                <div class="hist-dot bg-${c}"></div>
+                <div class="hist-body">
+                  <div class="d-flex justify-content-between align-items-center gap-2">
+                    <a href="/tracking/${x(t.tracking_id)}" target="_blank" class="fw-semibold small">Tracking #${x(t.tracking_id)}</a>
+                    <span class="badge bg-${c}">${x(l)}</span>
+                  </div>
+                  <div class="text-muted small">${fFecha(t.fecha)} · ${x(t.motorista)}${t.ruta ? ' · ' + x(t.ruta) : ''}</div>
+                </div>
+              </div>`;
+          }).join('')
+        : `<div class="text-muted small">Sin movimientos de seguimiento registrados.</div>`;
     let destino = '—';
     if      (p.tipo_servicio == 1) destino = p.point_name || '—';
     else if (p.tipo_servicio == 2) destino = p.destino_personalizado || '—';
@@ -562,7 +599,7 @@ function renderResultado(p) {
         <div class="d-flex justify-content-between align-items-start mb-3 gap-2">
           <div>
             <h5 class="fw-bold mb-1">Paquete #${x(p.id)}</h5>
-            <span class="badge bg-${sC} stat-badge">${x(sL)}</span>
+            <span class="badge bg-${sC} stat-badge">${x(sL)}</span>${s2Badge}
           </div>
           <button onclick="reiniciarScanner()"
               class="btn btn-sm btn-outline-primary d-flex align-items-center gap-1 flex-shrink-0">
@@ -596,11 +633,16 @@ function renderResultado(p) {
           </div>
         </div>
         ${comRow}
+        <hr class="my-3">
+        <div class="fw-bold small text-uppercase text-muted mb-2">
+          <i class="fa-solid fa-route me-1"></i>Historial de seguimiento (${hist.length})
+        </div>
+        <div class="hist-list">${histHtml}</div>
         <div class="d-flex gap-2 mt-3 flex-wrap">
           <a href="/packages/${p.id}" class="btn btn-sm btn-primary" target="_blank">
             <i class="fa-solid fa-eye me-1"></i>Ver detalle
           </a>
-          <a href="/packages/${p.id}/label" class="btn btn-sm btn-outline-dark" target="_blank">
+          <a href="/tracking-label/${p.id}" class="btn btn-sm btn-outline-dark" target="_blank">
             <i class="fa-solid fa-print me-1"></i>Imprimir viñeta
           </a>
         </div>

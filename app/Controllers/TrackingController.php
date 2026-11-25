@@ -40,6 +40,7 @@ class TrackingController extends BaseController
 
         $builder = $this->trackingHeaderModel
             ->select('tracking_header.*, users.user_name AS motorista_name, routes.route_name AS route_name')
+            ->select('(SELECT COUNT(*) FROM tracking_details td WHERE td.tracking_header_id = tracking_header.id) AS total_paquetes', false)
             ->join('users', 'users.id = tracking_header.user_id', 'left')
             ->join('routes', 'routes.id = tracking_header.route_id', 'left')
             ->orderBy('tracking_header.date', 'DESC')
@@ -390,54 +391,33 @@ class TrackingController extends BaseController
         }
 
         $detalles = $detailsModel->getDetailsWithPackages($id);
+        $soloNr   = $this->request->getGet('solo') === 'nr';
 
         $paquetes = [];
         foreach ($detalles as $d) {
-            $qrCode = !empty($d->qr_code)
-                ? $d->qr_code
-                : str_pad(\App\Libraries\Base62Converter::encode((int)$d->package_id), 6, '0', STR_PAD_LEFT);
-
-            $paquetes[] = [
-                'id'       => $d->package_id,
-                'cliente'  => $d->cliente  ?? '—',
-                'vendedor' => $d->vendedor ?? '—',
-                'qr_code'  => $qrCode,
-                'qr_svg'   => $this->makeQrDataUri($qrCode),
-            ];
+            if ($soloNr && $d->status !== 'no_retirado') continue;
+            $paquetes[] = \App\Libraries\LabelPdf::item((int) $d->package_id, $d->qr_code ?? null, $d->cliente ?? null, $d->vendedor ?? null);
         }
 
-        $html = view('trackings/labels_pdf', [
-            'tracking' => $tracking,
-            'paquetes' => $paquetes,
-        ]);
+        if (!$paquetes) {
+            return $this->response->setBody('El tracking #' . $id . ' no tiene paquetes no retirados para imprimir.');
+        }
 
-        if (ob_get_length()) ob_clean();
-
-        $mpdf = new \Mpdf\Mpdf([
-            'mode'          => 'utf-8',
-            'format'        => [50.8, 25.4],
-            'tempDir'       => WRITEPATH . 'temp',
-            'margin_left'   => 2,
-            'margin_right'  => 2,
-            'margin_top'    => 1.5,
-            'margin_bottom' => 1.5,
-        ]);
-        $mpdf->WriteHTML($html);
-
-        $filename = "vinetas_tracking_{$id}.pdf";
-        $pdfOutput = $mpdf->Output($filename, 'S');
-
-        return $this->response
-            ->setStatusCode(200)
-            ->setContentType('application/pdf')
-            ->setHeader('Content-Disposition', 'inline; filename="' . $filename . '"')
-            ->setBody($pdfOutput);
+        $nombre = $soloNr ? "vinetas_NR_tracking_{$id}.pdf" : "vinetas_tracking_{$id}.pdf";
+        return \App\Libraries\LabelPdf::response($this->response, $paquetes, $tracking->id, $nombre);
     }
 
     public function labelSingle(int $packageId)
     {
-        $chk = requerirPermiso('ver_tracking');
-        if ($chk !== true) return $chk;
+        // Única URL de viñeta individual: se usa desde tracking, ficha, escáner y alta de paquete.
+        $permitido = false;
+        foreach (['ver_tracking', 'ver_paquetes', 'crear_paquetes', 'escanear_paquetes'] as $permiso) {
+            if (tienePermiso($permiso)) { $permitido = true; break; }
+        }
+        if (!$permitido) {
+            $chk = requerirPermiso('ver_tracking');
+            if ($chk !== true) return $chk;
+        }
 
         $packageModel = new PackageModel();
         $package = $packageModel
@@ -449,77 +429,8 @@ class TrackingController extends BaseController
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound("Paquete #$packageId no encontrado");
         }
 
-        $qrCode = !empty($package['qr_code'])
-            ? $package['qr_code']
-            : str_pad(\App\Libraries\Base62Converter::encode($packageId), 6, '0', STR_PAD_LEFT);
+        $paquetes = [\App\Libraries\LabelPdf::item($packageId, $package['qr_code'] ?? null, $package['cliente'] ?? null, $package['vendedor_nombre'] ?? null)];
 
-        $paquetes = [[
-            'id'       => $packageId,
-            'cliente'  => $package['cliente'] ?? '—',
-            'vendedor' => $package['vendedor_nombre'] ?? '—',
-            'qr_code'  => $qrCode,
-            'qr_svg'   => $this->makeQrDataUri($qrCode),
-        ]];
-
-        $html = view('trackings/labels_pdf', [
-            'tracking' => (object)['id' => $packageId],
-            'paquetes' => $paquetes,
-        ]);
-
-        if (ob_get_length()) ob_clean();
-
-        $mpdf = new \Mpdf\Mpdf([
-            'mode'          => 'utf-8',
-            'format'        => [50.8, 25.4],
-            'tempDir'       => WRITEPATH . 'temp',
-            'margin_left'   => 2,
-            'margin_right'  => 2,
-            'margin_top'    => 1.5,
-            'margin_bottom' => 1.5,
-        ]);
-        $mpdf->WriteHTML($html);
-
-        $filename = "vineta_paquete_{$packageId}.pdf";
-        $pdfOutput = $mpdf->Output($filename, 'S');
-
-        return $this->response
-            ->setStatusCode(200)
-            ->setContentType('application/pdf')
-            ->setHeader('Content-Disposition', 'inline; filename="' . $filename . '"')
-            ->setBody($pdfOutput);
-    }
-
-    private function makeQrDataUri(string $code): string
-    {
-        try {
-            $qr   = new \TCPDF2DBarcode($code, 'QRCODE,H');
-            $data = $qr->getBarcodeArray();
-            if (empty($data['bcode'])) return '';
-
-            $rows = $data['num_rows'];
-            $cols = $data['num_cols'];
-            $cell = round(80 / max($rows, $cols), 4);
-            $w    = round($cols * $cell, 2);
-            $h    = round($rows * $cell, 2);
-
-            $rects = '';
-            foreach ($data['bcode'] as $r => $row) {
-                foreach ($row as $c => $v) {
-                    if ($v) {
-                        $rects .= '<rect x="' . round($c * $cell, 2) . '" y="' . round($r * $cell, 2)
-                            . '" width="' . $cell . '" height="' . $cell . '"/>';
-                    }
-                }
-            }
-
-            $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' . $w . '" height="' . $h . '"'
-                 . ' viewBox="0 0 ' . $w . ' ' . $h . '">'
-                 . '<rect width="100%" height="100%" fill="white"/>'
-                 . '<g fill="black">' . $rects . '</g></svg>';
-
-            return 'data:image/svg+xml;base64,' . base64_encode($svg);
-        } catch (\Throwable $e) {
-            return '';
-        }
+        return \App\Libraries\LabelPdf::response($this->response, $paquetes, $packageId, "vineta_paquete_{$packageId}.pdf");
     }
 }

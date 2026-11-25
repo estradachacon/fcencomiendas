@@ -215,7 +215,7 @@ function tkBadge($status) {
                 <?php endif; ?>
                 <tr>
                     <td><span class="trk-id">#<?= $t->id ?></span></td>
-                    <td><?= esc($t->motorista_name) ?></td>
+                    <td><?= esc($t->motorista_name) ?> <span class="text-muted small">(total <?= (int) $t->total_paquetes ?> paq.)</span></td>
                     <td><?= esc($t->route_name ?? '—') ?></td>
                     <td><?= $fmtDate ?></td>
                     <td><?= tkBadge($t->status ?? 'asignado') ?></td>
@@ -263,7 +263,7 @@ function tkBadge($status) {
                 </div>
                 <div class="trk-card-row">
                     <span class="trk-card-lbl">Motorista</span>
-                    <span class="trk-card-val"><?= esc($t->motorista_name) ?></span>
+                    <span class="trk-card-val"><?= esc($t->motorista_name) ?> <span class="text-muted small">(total <?= (int) $t->total_paquetes ?> paq.)</span></span>
                 </div>
                 <div class="trk-card-row">
                     <span class="trk-card-lbl">Ruta</span>

@@ -658,7 +658,7 @@
                         if (response.status === "success") {
                             Swal.close();
 
-                            const labelUrl = "<?= base_url('packages/') ?>" + response.package_id + "/label";
+                            const labelUrl = "<?= base_url('tracking-label/') ?>" + response.package_id;
 
                             Swal.fire({
                                 icon: 'success',

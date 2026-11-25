@@ -13,8 +13,10 @@ $noRetirados    = 0;
 $casilleros     = 0;
 $pagadoVendedor = 0;
 $exitosos       = 0;
+$soloNR         = 0;
 
 foreach ($detalles as $d) {
+    if ($d->status == 'no_retirado') $soloNR++;
     if ($d->status == 'no_retirado' || $d->status == 'recolecta_fallida') $noRetirados++;
     if ($d->status == 'en_casillero_externo') $casilleros++;
     if ($d->cliente_pago_directo ?? false) $pagadoVendedor++;
@@ -25,6 +27,16 @@ $porcentaje = $totalPaquetes > 0 ? round(($exitosos / $totalPaquetes) * 100) : 0
 
 $totalEfectivo = $tracking->efectivo ?? null;
 $totalOtras    = $tracking->otras_cuentas ?? null;
+
+// Mismas reglas que los contadores de arriba, para que el filtro muestre lo que cuenta cada tarjeta.
+function tkCats($d) {
+    $c = [];
+    if ($d->status == 'entregado') $c[] = 'exitosos';
+    if ($d->status == 'no_retirado' || $d->status == 'recolecta_fallida') $c[] = 'noretirados';
+    if ($d->status == 'en_casillero_externo') $c[] = 'casillero';
+    if ($d->cliente_pago_directo ?? false) $c[] = 'pagovendedor';
+    return implode(' ', $c);
+}
 
 function fmtMonto($v) {
     return $v === null ? '<span class="text-muted small">—</span>' : '$' . number_format($v, 2);
@@ -58,12 +70,10 @@ function fmtMonto($v) {
 /* ── Stats grid ── */
 .stats-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 10px;
     margin-bottom: 16px;
 }
-@media (min-width: 576px) { .stats-grid { grid-template-columns: repeat(3, 1fr); } }
-@media (min-width: 768px) { .stats-grid { grid-template-columns: repeat(5, 1fr); } }
 
 .stat-card {
     background: #fff;
@@ -71,15 +81,27 @@ function fmtMonto($v) {
     padding: 12px 10px 10px;
     text-align: center;
     box-shadow: 0 2px 8px rgba(0,0,0,.07);
-    border-top: 3px solid;
+    border: 0;
 }
-.stat-card.c-blue   { border-color: #3a5298; }
-.stat-card.c-green  { border-color: #28a745; }
-.stat-card.c-orange { border-color: #fd7e14; }
-.stat-card.c-teal   { border-color: #17a2b8; }
-.stat-card.c-red    { border-color: #dc3545; }
+button.stat-card {
+    width: 100%;
+    cursor: pointer; transition: transform .12s, box-shadow .12s, background .12s;
+    font: inherit; color: inherit;
+}
+button.stat-card:hover  { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+button.stat-card:focus  { outline: none; }
+button.stat-card.active { background: #eef2ff; box-shadow: 0 0 0 2px #3a5298 inset, 0 2px 8px rgba(0,0,0,.07); }
+.pkg-filter-empty { display: none; }
 .stat-num  { font-size: 1.9rem; font-weight: 900; line-height: 1; }
 .stat-lbl  { font-size: .7rem; color: #888; text-transform: uppercase; letter-spacing: .5px; margin-top: 4px; }
+
+/* Mobile: compacto, 3 por fila */
+@media (max-width: 767px) {
+    .stats-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+    .stat-card  { border-radius: 8px; padding: 6px 6px 5px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+    .stat-num   { font-size: 1.1rem; font-weight: 800; line-height: 1.1; }
+    .stat-lbl   { font-size: .6rem; letter-spacing: .3px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 
 /* ── Progress ── */
 .tk-progress-wrap { background:#fff; border-radius:10px; padding:14px 16px; box-shadow:0 2px 8px rgba(0,0,0,.07); margin-bottom:16px; }
@@ -172,12 +194,17 @@ function fmtMonto($v) {
     </div>
 
     <div class="tk-hero-actions">
+        <?php if (($tracking->status ?? 'asignado') !== 'finalizado'): ?>
+            <a href="<?= base_url('tracking-rendicion/' . $tracking->id) ?>" class="btn btn-success">
+                <i class="fa-solid fa-truck"></i> Rendición
+            </a>
+        <?php endif; ?>
         <a href="<?= base_url('tracking-pdf/' . $tracking->id) ?>" target="_blank" class="btn btn-light">
             <i class="fa-solid fa-file-pdf"></i> PDF
         </a>
-        <a href="<?= base_url('tracking-labels/' . $tracking->id) ?>" target="_blank" class="btn btn-warning">
-            <i class="fa-solid fa-print"></i> Imprimir viñetas (<?= $totalPaquetes ?>)
-        </a>
+        <button type="button" class="btn btn-warning" onclick="imprimirVinetasNR()">
+            <i class="fa-solid fa-print"></i> Imprimir viñetas de NR (<?= $soloNR ?>)
+        </button>
         <button class="btn btn-info" onclick="abrirQrOverlay()">
             <i class="fa-solid fa-qrcode"></i> Ver QR de paquetes
         </button>
@@ -189,26 +216,26 @@ function fmtMonto($v) {
 
 <!-- ═══ STATS ═══ -->
 <div class="stats-grid">
-    <div class="stat-card c-blue">
+    <button type="button" class="stat-card c-blue active" data-filter="all" data-label="Paquetes">
         <div class="stat-num" style="color:#3a5298;"><?= $totalPaquetes ?></div>
         <div class="stat-lbl">Total</div>
-    </div>
-    <div class="stat-card c-green">
+    </button>
+    <button type="button" class="stat-card c-green" data-filter="exitosos" data-label="Exitosos">
         <div class="stat-num" style="color:#28a745;"><?= $exitosos ?></div>
         <div class="stat-lbl">Exitosos</div>
-    </div>
-    <div class="stat-card c-orange">
+    </button>
+    <button type="button" class="stat-card c-orange" data-filter="noretirados" data-label="No retirados">
         <div class="stat-num" style="color:#fd7e14;"><?= $noRetirados ?></div>
         <div class="stat-lbl">No retirados</div>
-    </div>
-    <div class="stat-card c-teal">
+    </button>
+    <button type="button" class="stat-card c-teal" data-filter="casillero" data-label="Casillero ext.">
         <div class="stat-num" style="color:#17a2b8;"><?= $casilleros ?></div>
         <div class="stat-lbl">Casillero ext.</div>
-    </div>
-    <div class="stat-card c-red">
+    </button>
+    <button type="button" class="stat-card c-red" data-filter="pagovendedor" data-label="Pago vendedor">
         <div class="stat-num" style="color:#dc3545;"><?= $pagadoVendedor ?></div>
         <div class="stat-lbl">Pago vendedor</div>
-    </div>
+    </button>
 </div>
 
 <!-- ═══ PROGRESS ═══ -->
@@ -224,7 +251,7 @@ function fmtMonto($v) {
 
 <!-- ═══ PAQUETES — TABLA DESKTOP ═══ -->
 <div class="tk-section-hdr d-none d-md-flex">
-    <h6><i class="fa-solid fa-boxes-stacked mr-1" style="color:#3a5298;"></i> Paquetes (<?= $totalPaquetes ?>)</h6>
+    <h6><i class="fa-solid fa-boxes-stacked mr-1" style="color:#3a5298;"></i> <span class="pkg-filter-title">Paquetes (<?= $totalPaquetes ?>)</span></h6>
 </div>
 
 <div class="d-none d-md-block table-responsive mb-4">
@@ -250,8 +277,9 @@ function fmtMonto($v) {
                     elseif ($d->tipo_servicio == 2) $destino = $d->destino_personalizado ?: '—';
                     elseif ($d->tipo_servicio == 4) $destino = $d->puntofijo_nombre ?: 'Casillero';
                     else { $destino = null; $recolecta = $d->lugar_recolecta_paquete ?: '?'; $entrega = $d->destino_personalizado ?: '?'; }
+                    $cats = tkCats($d);
                     ?>
-                    <tr>
+                    <tr class="pkg-filterable" data-cats="<?= $cats ?>">
                         <td>
                             <span class="font-weight-bold">#<?= esc($d->package_id) ?></span>
                             <a href="<?= base_url('packages/show/'.$d->package_id) ?>" class="btn btn-xs btn-outline-primary ml-1" target="_blank" title="Ver paquete">
@@ -282,7 +310,7 @@ function fmtMonto($v) {
                         <td class="text-muted"><?= esc($d->cuenta_nombre ?? '—') ?></td>
                     </tr>
                     <?php if (!empty($d->note)): ?>
-                        <tr>
+                        <tr class="pkg-filterable" data-cats="<?= $cats ?>">
                             <td colspan="8" class="bg-light text-muted small">
                                 <i class="fa-solid fa-comment-dots"></i> <?= esc($d->note) ?>
                             </td>
@@ -292,13 +320,14 @@ function fmtMonto($v) {
             <?php else: ?>
                 <tr><td colspan="8" class="text-center text-muted">Sin paquetes</td></tr>
             <?php endif; ?>
+            <tr class="pkg-filter-empty"><td colspan="8" class="text-center text-muted py-3">No hay paquetes en este filtro.</td></tr>
         </tbody>
     </table>
 </div>
 
 <!-- ═══ PAQUETES — CARDS MOBILE ═══ -->
 <div class="tk-section-hdr d-md-none">
-    <h6><i class="fa-solid fa-boxes-stacked mr-1" style="color:#3a5298;"></i> Paquetes (<?= $totalPaquetes ?>)</h6>
+    <h6><i class="fa-solid fa-boxes-stacked mr-1" style="color:#3a5298;"></i> <span class="pkg-filter-title">Paquetes (<?= $totalPaquetes ?>)</span></h6>
 </div>
 <div class="d-md-none">
     <?php if (!empty($detalles)): ?>
@@ -310,7 +339,7 @@ function fmtMonto($v) {
             elseif ($d->tipo_servicio == 4) $destText = $d->puntofijo_nombre ?: 'Casillero';
             else $destText = 'Recol: '.($d->lugar_recolecta_paquete ?: '?').' → '.($d->destino_personalizado ?: '?');
             ?>
-            <div class="pkg-track-card">
+            <div class="pkg-track-card pkg-filterable" data-cats="<?= tkCats($d) ?>">
                 <div class="ptc-top">
                     <span class="ptc-id">
                         #<?= esc($d->package_id) ?>
@@ -344,6 +373,7 @@ function fmtMonto($v) {
     <?php else: ?>
         <p class="text-center text-muted">Sin paquetes</p>
     <?php endif; ?>
+    <p class="pkg-filter-empty text-center text-muted py-3">No hay paquetes en este filtro.</p>
 </div>
 
 <!-- ═══ QR OVERLAY ═══ -->
@@ -361,43 +391,74 @@ function fmtMonto($v) {
             <div class="qr-item">
                 <div class="qi-id">#<?= esc($d->package_id) ?></div>
                 <div class="qi-name"><?= esc($d->cliente ?? '—') ?></div>
-                <div id="qri-<?= $i ?>"></div>
+                <img src="<?= base_url('qr/' . rawurlencode($qrVal)) ?>" loading="lazy" width="160" height="160" alt="QR <?= esc($qrVal) ?>" style="display:block;margin:0 auto">
+
                 <div class="qi-code"><?= esc($qrVal) ?></div>
             </div>
         <?php endforeach; ?>
     </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
-<?php
-// Genera el valor QR para cada paquete — fallback al Base62 del ID si no hay código guardado
-$qrItems = array_values(array_map(function ($i, $d) {
-    $qr = !empty($d->qr_code)
-        ? $d->qr_code
-        : str_pad(\App\Libraries\Base62Converter::encode((int)$d->package_id), 6, '0', STR_PAD_LEFT);
-    return ['idx' => $i, 'qr' => $qr, 'cliente' => $d->cliente ?? '—', 'pid' => $d->package_id];
-}, array_keys($detalles), $detalles));
-?>
-const qrData = <?= json_encode($qrItems) ?>;
-let qrGenerated = false;
+(function () {
+    const cards = document.querySelectorAll('.stats-grid .stat-card[data-filter]');
+    const items = document.querySelectorAll('.pkg-filterable');
+
+    function aplicar(filtro, label) {
+        cards.forEach(c => c.classList.toggle('active', c.dataset.filter === filtro));
+
+        let visiblesTabla = 0, visiblesCards = 0;
+        const ids = new Set();
+        items.forEach(el => {
+            const ok = filtro === 'all' || el.dataset.cats.split(' ').includes(filtro);
+            el.style.display = ok ? '' : 'none';
+            if (!ok) return;
+            if (el.tagName === 'TR') { if (!el.querySelector('td[colspan]')) visiblesTabla++; }
+            else visiblesCards++;
+        });
+
+        const total = Math.max(visiblesTabla, visiblesCards);
+        document.querySelectorAll('.pkg-filter-title').forEach(t => t.textContent = label + ' (' + total + ')');
+        document.querySelectorAll('.pkg-filter-empty').forEach(e => {
+            e.style.display = total === 0 ? (e.tagName === 'TR' ? 'table-row' : 'block') : '';
+        });
+    }
+
+    cards.forEach(card => card.addEventListener('click', function () {
+        const yaActivo = this.classList.contains('active') && this.dataset.filter !== 'all';
+        if (yaActivo) aplicar('all', 'Paquetes');
+        else aplicar(this.dataset.filter, this.dataset.label);
+    }));
+})();
+
+function imprimirVinetasNR() {
+    const total = <?= (int) $soloNR ?>;
+    if (total === 0) {
+        Swal.fire({
+            icon: 'info',
+            title: 'Sin paquetes no retirados',
+            text: 'Este tracking no tiene paquetes no retirados para imprimir.'
+        });
+        return;
+    }
+    // El confirmar es un enlace real: abrir la pestaña desde un callback de Swal la bloquean algunos móviles.
+    Swal.fire({
+        icon: 'info',
+        title: 'Viñetas de no retirados',
+        html: 'Se van a generar las viñetas de los <b>' + total + '</b> paquete(s) <b>no retirados</b> de este tracking.' +
+              '<div class="mt-3">' +
+              '<a href="<?= base_url('tracking-labels/' . $tracking->id) ?>?solo=nr" target="_blank" class="swal2-confirm swal2-styled" id="btn-nr-ok">' +
+              '<i class="fa-solid fa-print"></i> Generar viñetas</a>' +
+              '<button type="button" class="swal2-cancel swal2-styled" onclick="Swal.close()">Cancelar</button>' +
+              '</div>',
+        showConfirmButton: false,
+        didOpen: () => document.getElementById('btn-nr-ok').addEventListener('click', () => Swal.close())
+    });
+}
 
 function abrirQrOverlay() {
     document.getElementById('qr-overlay').classList.add('active');
     document.body.style.overflow = 'hidden';
-    if (!qrGenerated) {
-        qrGenerated = true;
-        qrData.forEach(item => {
-            if (!item.qr) return;
-            const el = document.getElementById('qri-' + item.idx);
-            if (!el) return;
-            new QRCode(el, {
-                text: item.qr, width: 160, height: 160,
-                colorDark: '#000', colorLight: '#fff',
-                correctLevel: QRCode.CorrectLevel.H
-            });
-        });
-    }
 }
 function cerrarQrOverlay() {
     document.getElementById('qr-overlay').classList.remove('active');

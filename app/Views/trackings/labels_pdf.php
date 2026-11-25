@@ -34,12 +34,12 @@ body { font-family: Arial, Helvetica, sans-serif; }
     width: 21mm;
 }
 
-.brand     { font-size: 3pt; color: #3a5298; letter-spacing: 0.4pt; font-weight: bold; }
+.brand     { font-size: 5pt; color: #000000; letter-spacing: 0.4pt; font-weight: bold; }
 .sep       { border: none; border-top: 0.3pt solid #e8e8e8; margin: 0.8mm 0; }
 .v-lbl     { font-size: 2.2pt; color: #bbb; text-transform: uppercase; letter-spacing: 0.3pt; }
-.v-name    { font-size: 4.5pt; font-weight: bold; color: #666; word-break: break-all; }
+.v-name    { font-size: 7.5pt; font-weight: bold; color: #666; word-break: break-all; }
 .c-lbl     { font-size: 2.2pt; color: #bbb; text-transform: uppercase; letter-spacing: 0.3pt; margin-top: 0.8mm; display: block; }
-.c-name    { font-size: 7.5pt; font-weight: bold; color: #0e1525; line-height: 1.15; word-break: break-all; }
+.c-name    { font-size: 12pt; font-weight: bold; color: #0e1525; line-height: 1.15; word-break: break-all; }
 
 .qr-img    { width: 18.5mm; height: 18.5mm; }
 .qr-txt    { font-size: 2.5pt; color: #aaa; font-family: Courier, monospace; margin-top: 0.4mm; letter-spacing: 0.2pt; }
@@ -55,9 +55,9 @@ body { font-family: Arial, Helvetica, sans-serif; }
                 <div class="brand">FC ENCOMIENDAS</div>
                 <div class="sep"></div>
                 <div class="v-lbl">Vendedor</div>
-                <div class="v-name"><?= esc(mb_strimwidth($p['vendedor'], 0, 30, '…')) ?></div>
+                <div class="v-name"><?= \App\Libraries\LabelPdf::lineas($p['vendedor'], 15, 2) ?></div>
                 <span class="c-lbl">Cliente</span>
-                <div class="c-name"><?= esc(mb_strimwidth($p['cliente'], 0, 20, '…')) ?></div>
+                <div class="c-name"><?= \App\Libraries\LabelPdf::lineas($p['cliente'], 11, 2) ?></div>
             </td>
             <td class="lbl-right" width="21mm">
                 <?php if (!empty($p['qr_svg'])): ?>

@@ -231,99 +231,23 @@ class PackageController extends BaseController
         ]);
     }
 
-    public function printLabel(int $id)
+    // QR en pantalla: mismo generador que las viñetas, para que la figura coincida.
+    public function qrImage(string $code)
     {
-        $package = $this->packageModel
-            ->select('packages.id, packages.cliente, packages.qr_code, packages.created_at, sellers.seller as seller_name')
-            ->join('sellers', 'sellers.id = packages.vendedor', 'left')
-            ->where('packages.id', $id)
-            ->first();
-
-        if (!$package) {
-            return redirect()->to('/packages/' . $id)->with('error', 'Paquete no encontrado.');
+        if (!preg_match('/^[0-9A-Za-z]{1,20}$/', $code)) {
+            return $this->response->setStatusCode(404);
         }
 
-        $qr = !empty($package['qr_code'])
-            ? $package['qr_code']
-            : str_pad(\App\Libraries\Base62Converter::encode($id), 6, '0', STR_PAD_LEFT);
-        $vendor = mb_strimwidth($package['seller_name'] ?? '—', 0, 28, '…');
-        $client = mb_strimwidth($package['cliente']     ?? '—', 0, 24, '…');
-
-        $pdf = new \TCPDF('P', 'mm', [50.8, 25.4], true, 'UTF-8', false);
-        $pdf->SetCreator('FC Encomiendas');
-        $pdf->SetTitle('Viñeta #' . $id);
-        $pdf->SetPrintHeader(false);
-        $pdf->SetPrintFooter(false);
-        $pdf->SetMargins(0, 0, 0, true);
-        $pdf->SetAutoPageBreak(false);
-        $pdf->AddPage();
-
-        // Brand "FC"
-        $pdf->SetFont('helvetica', 'B', 8);
-        $pdf->SetTextColor(29, 39, 68);
-        $pdf->SetXY(1.5, 1.5);
-        $pdf->Cell(27, 4, 'FC', 0, 2, 'L');
-
-        // "ENCOMIENDAS"
-        $pdf->SetFont('helvetica', 'B', 2.8);
-        $pdf->SetTextColor(58, 82, 152);
-        $pdf->SetXY(1.5, 5.3);
-        $pdf->Cell(27, 2, 'ENCOMIENDAS', 0, 2, 'L');
-
-        $pdf->SetDrawColor(210, 210, 210);
-        $pdf->SetLineWidth(0.1);
-        $pdf->Line(1.5, 8, 28, 8);
-
-        $pdf->SetFont('helvetica', '', 2.5);
-        $pdf->SetTextColor(190, 190, 190);
-        $pdf->SetXY(1.5, 9);
-        $pdf->Cell(27, 2, 'VENDEDOR', 0, 0, 'L');
-
-        $pdf->SetFont('helvetica', 'B', 5.5);
-        $pdf->SetTextColor(70, 70, 70);
-        $pdf->SetXY(1.5, 11.2);
-        $pdf->Cell(27, 3.5, $vendor, 0, 2, 'L');
-
-        $pdf->SetDrawColor(210, 210, 210);
-        $pdf->Line(1.5, 15.5, 28, 15.5);
-
-        $pdf->SetFont('helvetica', '', 2.5);
-        $pdf->SetTextColor(190, 190, 190);
-        $pdf->SetXY(1.5, 16.5);
-        $pdf->Cell(27, 2, 'CLIENTE', 0, 0, 'L');
-
-        $pdf->SetFont('helvetica', 'B', 7.5);
-        $pdf->SetTextColor(29, 39, 68);
-        $pdf->SetXY(1.5, 18.8);
-        $pdf->Cell(27, 5, $client, 0, 0, 'L');
-
-        $pdf->SetDrawColor(220, 220, 220);
-        $pdf->SetLineWidth(0.15);
-        $pdf->Line(28.5, 0.5, 28.5, 24.9);
-
-        $style = [
-            'border'   => false,
-            'vpadding' => 0,
-            'hpadding' => 0,
-            'fgcolor'  => [0, 0, 0],
-            'bgcolor'  => false,
-        ];
-        $pdf->write2DBarcode($qr, 'QRCODE,H', 29.5, 1.5, 20, 20, $style, 'N');
-
-        $pdf->SetFont('courier', '', 3.5);
-        $pdf->SetTextColor(120, 120, 120);
-        $pdf->SetXY(28.5, 22);
-        $pdf->Cell(22, 2.5, $qr, 0, 0, 'C');
-
-        $filename = "vineta_{$id}.pdf";
-        if (ob_get_length()) ob_clean();
-        $pdfOutput = $pdf->Output($filename, 'S');
-
         return $this->response
-            ->setStatusCode(200)
-            ->setContentType('application/pdf')
-            ->setHeader('Content-Disposition', 'inline; filename="' . $filename . '"')
-            ->setBody($pdfOutput);
+            ->setContentType('image/svg+xml')
+            ->setHeader('Cache-Control', 'private, max-age=86400')
+            ->setBody(\App\Libraries\LabelPdf::qrSvg($code));
+    }
+
+    // URL antigua: se mantiene para enlaces guardados y redirige a la única viñeta.
+    public function printLabel(int $id)
+    {
+        return redirect()->to(base_url('tracking-label/' . $id));
     }
 
     public function scanner()
@@ -346,6 +270,13 @@ class PackageController extends BaseController
             return $this->response->setJSON(['found' => false, 'message' => 'Código vacío.']);
         }
 
+        // El QR es el ID en base62 (distingue mayúsculas). Se busca por ID para no depender
+        // de la collation de qr_code, donde '000JYj' y '000JYJ' se confunden.
+        if (!preg_match('/^[0-9A-Za-z]{1,20}$/', $qr)) {
+            return $this->response->setJSON(['found' => false, 'message' => 'Código QR inválido.']);
+        }
+        $packageId = \App\Libraries\Base62Converter::decode($qr);
+
         $package = $this->packageModel
             ->select(
                 'packages.*,
@@ -366,14 +297,23 @@ class PackageController extends BaseController
             ->join('municipios', 'municipios.id = colonias.municipio_id', 'left')
             ->join('departamentos', 'departamentos.id = municipios.departamento_id', 'left')
             ->join('external_locations', 'external_locations.id = packages.external_location_id', 'left')
-            ->where('packages.qr_code', $qr)
+            ->where('packages.id', $packageId)
             ->first();
 
-        if (!$package) {
+        $package = $package ? (array) $package : null;
+
+        // Paquetes sin qr_code guardado imprimen el código calculado del ID, por eso se aceptan.
+        if (!$package || (!empty($package['qr_code']) && $package['qr_code'] !== $qr)) {
             return $this->response->setJSON(['found' => false, 'message' => 'Paquete no encontrado.']);
         }
 
-        $package = (array) $package;
+        $package['historial'] = array_map(fn ($t) => [
+            'tracking_id' => $t->tracking_id,
+            'fecha'       => $t->tracking_date,
+            'motorista'   => $t->motorista,
+            'ruta'        => $t->route_name,
+            'estado'      => $t->tracking_status,
+        ], (new \App\Models\TrackingDetailsModel())->getTrackingHistoryByPackage($package['id']));
 
         $package['foto_url'] = (!empty($package['foto']) && $package['foto'] !== 'null')
             ? base_url('upload/paquetes/' . $package['foto'])

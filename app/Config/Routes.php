@@ -173,6 +173,7 @@ $routes->group('', ['filter' => 'auth'], function ($routes) {    // Grupo del Da
     $routes->get('packages/scanner', 'PackageController::scanner');
     $routes->get('packages/scan-buscar', 'PackageController::buscarPorQr');
     $routes->get('packages/(:num)/label', 'PackageController::printLabel/$1');
+    $routes->get('qr/(:segment)', 'PackageController::qrImage/$1');
     $routes->presenter('packages', ['controller' => 'PackageController', 'only' => ['index', 'new', 'create', 'edit', 'update', 'delete', 'show']]);
 
     // Módulo de mantenimiento de tracking
