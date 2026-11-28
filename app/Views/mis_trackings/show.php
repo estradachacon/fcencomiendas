@@ -28,9 +28,26 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
 .mts-totales b { font-size: .95rem; }
 
 .mts-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
-.mts-stat { background: #fff; border-radius: 10px; padding: 10px 6px; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.07); }
-.mts-stat b { display: block; font-size: 1.4rem; font-weight: 900; line-height: 1.1; }
-.mts-stat span { font-size: .62rem; color: #888; text-transform: uppercase; letter-spacing: .3px; }
+/* Número centrado en el espacio disponible y título fijo al pie: igual en las 4 tarjetas. */
+.mts-stat {
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 74px; padding: 8px 4px 7px; width: 100%;
+    background: #fff; border: 0; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.07);
+    font: inherit; color: inherit; cursor: pointer;
+    transition: transform .12s, box-shadow .12s, background .12s;
+}
+.mts-stat:hover  { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+.mts-stat:focus  { outline: none; }
+.mts-stat.active { background: #eef2ff; box-shadow: 0 0 0 2px #3a5298 inset, 0 2px 8px rgba(0,0,0,.07); }
+.mts-stat b {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 1.5rem; font-weight: 900; line-height: 1;
+}
+.mts-stat span {
+    font-size: .6rem; color: #888; text-transform: uppercase; letter-spacing: .3px;
+    line-height: 1.15; text-align: center;
+}
+.mts-filter-empty { display: none; }
 
 .mts-pkg {
     background: #fff; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px;
@@ -40,7 +57,7 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
 .mts-pkg.st-no_retirado,
 .mts-pkg.st-recolecta_fallida    { border-left-color: #fd7e14; }
 .mts-pkg.st-en_casillero_externo { border-left-color: #17a2b8; }
-.mts-pkg-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.mts-pkg-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
 .mts-pkg-id  { font-weight: 900; color: #1d2744; }
 .mts-row { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; margin-bottom: 3px; }
 .mts-row span:first-child { color: #999; flex-shrink: 0; }
@@ -50,21 +67,25 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
     background: #f8fafc; font-size: .8rem; color: #475569;
 }
 @media (max-width: 575px) {
-    .mts-stat b { font-size: 1.15rem; }
+    .mts-stat b { font-size: 1.25rem; }
 }
 
 /* Foto: miniatura + visor */
 .mts-pkg-body { display: flex; gap: 12px; align-items: flex-start; }
 .mts-pkg-data { flex: 1; min-width: 0; }
 .mts-thumb {
-    position: relative; flex-shrink: 0; width: 64px; height: 64px; padding: 0;
-    border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;
-    background: #f3f4f6; cursor: zoom-in;
+    position: relative; flex-shrink: 0; width: 80px; height: 80px; padding: 0;
+    border: 1px solid #e5e7eb; border-radius: 10px; overflow: hidden;
+    background: #f3f4f6; cursor: zoom-in; box-shadow: 0 1px 4px rgba(0,0,0,.08);
 }
 .mts-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mts-thumb i {
-    position: absolute; right: 3px; bottom: 3px; font-size: .65rem; color: #fff;
-    background: rgba(0,0,0,.55); border-radius: 4px; padding: 2px 3px;
+    position: absolute; right: 4px; bottom: 4px; font-size: .7rem; color: #fff;
+    background: rgba(0,0,0,.6); border-radius: 5px; padding: 3px 4px;
+}
+@media (max-width: 575px) {
+    .mts-thumb   { width: 104px; height: 104px; }
+    .mts-thumb i { font-size: .8rem; padding: 4px 5px; }
 }
 #mts-visor {
     position: fixed; inset: 0; z-index: 2000; display: none;
@@ -105,10 +126,10 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
 </div>
 
 <div class="mts-stats">
-    <div class="mts-stat"><b style="color:#3a5298;"><?= $total ?></b><span>Total</span></div>
-    <div class="mts-stat"><b style="color:#28a745;"><?= $entregados ?></b><span>Entregados</span></div>
-    <div class="mts-stat"><b style="color:#fd7e14;"><?= $noRetirados ?></b><span>No retirados</span></div>
-    <div class="mts-stat"><b style="color:#17a2b8;"><?= $casillero ?></b><span>Casillero</span></div>
+    <button type="button" class="mts-stat active" data-filter="all" data-label="Paquetes"><b style="color:#3a5298;"><?= $total ?></b><span>Total</span></button>
+    <button type="button" class="mts-stat" data-filter="entregado" data-label="Entregados"><b style="color:#28a745;"><?= $entregados ?></b><span>Entregados</span></button>
+    <button type="button" class="mts-stat" data-filter="noretirado" data-label="No retirados"><b style="color:#fd7e14;"><?= $noRetirados ?></b><span>No retirados</span></button>
+    <button type="button" class="mts-stat" data-filter="casillero" data-label="Casillero"><b style="color:#17a2b8;"><?= $casillero ?></b><span>Casillero</span></button>
 </div>
 
 <?php if (!$finalizado && $pendientes > 0): ?>
@@ -119,7 +140,7 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
 <?php endif; ?>
 
 <h6 class="font-weight-bold mb-2" style="color:#1d2744;">
-    <i class="fa-solid fa-boxes-stacked mr-1"></i> Paquetes (<?= $total ?>)
+    <i class="fa-solid fa-boxes-stacked mr-1"></i> <span id="mts-filter-title">Paquetes (<?= $total ?>)</span>
 </h6>
 
 <?php foreach ($detalles as $d):
@@ -129,13 +150,22 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
     else                             $destino = $d->puntofijo_nombre ?: 'Casillero';
     $fotoUrl = (!empty($d->foto) && $d->foto !== 'null') ? base_url('upload/paquetes/' . rawurlencode($d->foto)) : null;
 ?>
-    <div class="mts-pkg st-<?= esc($d->status) ?>">
-        <div class="mts-pkg-top">
-            <span class="mts-pkg-id">#<?= esc($d->package_id) ?></span>
-            <?= trackingBadge($d->status) ?>
-        </div>
+    <?php
+    // Misma regla que los contadores de arriba, para que cada filtro muestre lo que cuenta.
+    $cat = match (true) {
+        $d->status === 'entregado'                                          => 'entregado',
+        in_array($d->status, ['no_retirado', 'recolecta_fallida'], true)    => 'noretirado',
+        $d->status === 'en_casillero_externo'                               => 'casillero',
+        default                                                             => 'otro',
+    };
+    ?>
+    <div class="mts-pkg st-<?= esc($d->status) ?>" data-cat="<?= $cat ?>">
         <div class="mts-pkg-body">
             <div class="mts-pkg-data">
+                <div class="mts-pkg-top">
+                    <span class="mts-pkg-id">#<?= esc($d->package_id) ?></span>
+                    <?= trackingBadge($d->status) ?>
+                </div>
                 <div class="mts-row"><span>Cliente</span><span><?= esc($d->cliente ?? '—') ?></span></div>
                 <div class="mts-row"><span>Tipo</span><span><?= esc($tipos[$d->tipo_servicio] ?? '—') ?></span></div>
                 <div class="mts-row"><span>Destino</span><span><?= esc($destino) ?></span></div>
@@ -160,6 +190,8 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
     </div>
 <?php endforeach; ?>
 
+<p class="mts-filter-empty text-center text-muted py-3">No hay paquetes en este filtro.</p>
+
 <div class="mt-3 mb-4">
     <a href="<?= base_url('mis-trackings') ?>" class="btn btn-outline-secondary btn-sm">
         <i class="fa-solid fa-arrow-left mr-1"></i> Volver a mis trackings
@@ -173,6 +205,31 @@ $monto = fn ($v) => $v === null ? '—' : '$' . number_format((float) $v, 2);
 </div>
 
 <script>
+(function () {
+    const botones = document.querySelectorAll('.mts-stat[data-filter]');
+    const pkgs    = document.querySelectorAll('.mts-pkg[data-cat]');
+    const titulo  = document.getElementById('mts-filter-title');
+    const vacio   = document.querySelector('.mts-filter-empty');
+
+    function aplicar(filtro, label) {
+        botones.forEach(b => b.classList.toggle('active', b.dataset.filter === filtro));
+        let visibles = 0;
+        pkgs.forEach(p => {
+            const ok = filtro === 'all' || p.dataset.cat === filtro;
+            p.style.display = ok ? '' : 'none';
+            if (ok) visibles++;
+        });
+        titulo.textContent = label + ' (' + visibles + ')';
+        vacio.style.display = visibles === 0 ? 'block' : '';
+    }
+
+    // Tocar el filtro activo (o Total) vuelve a mostrar todos.
+    botones.forEach(b => b.addEventListener('click', () => {
+        if (b.classList.contains('active') && b.dataset.filter !== 'all') aplicar('all', 'Paquetes');
+        else aplicar(b.dataset.filter, b.dataset.label);
+    }));
+})();
+
 (function () {
     const visor = document.getElementById('mts-visor');
     const img   = document.getElementById('mts-visor-img');
