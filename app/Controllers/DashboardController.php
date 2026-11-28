@@ -9,6 +9,10 @@ class DashboardController extends BaseController
 {
     public function index()
     {
-        return view('menuinicio');
+        return view('menuinicio', [
+            'misTrackings' => tienePermiso('ver_mis_trackings')
+                ? MisTrackingsController::resumenDashboard((int) session('id'))
+                : null,
+        ]);
     }
 }

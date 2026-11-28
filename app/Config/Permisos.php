@@ -28,6 +28,7 @@ class Permisos extends BaseConfig
             'ver_tracking',
             'crear_tracking',
             'escanear_paquetes',
+            'ver_mis_trackings',
         ],
 
         'Remuneraciones' => [

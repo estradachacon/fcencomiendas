@@ -38,6 +38,13 @@
                     Inicio
                 </a>
 
+                <?php if (tienePermiso('ver_mis_trackings')): ?>
+                    <a class="nav-link" href="/mis-trackings">
+                        <div class="sb-nav-link-icon"><i class="fa-solid fa-motorcycle"></i></div>
+                        Mis trackings
+                    </a>
+                <?php endif; ?>
+
                 <?php if (
                     tienePermiso('ver_transacciones') ||
                     tienePermiso('ver_cajas') ||
