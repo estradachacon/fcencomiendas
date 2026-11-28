@@ -604,6 +604,8 @@
                     cbPagadoVendedor.disabled = true;
                 }
 
+                restaurarCuenta(refs.selectCuenta);
+
                 return true;
             }
 
@@ -615,12 +617,34 @@
             return false;
         }
 
+        // Guarda la cuenta antes de vaciarla para devolverla al desmarcar; si no, el paquete
+        // queda sin cuenta y deja de sumar al total.
+        function mutearCuenta(selectCuenta) {
+            if (!selectCuenta) return;
+            if (selectCuenta.value) selectCuenta.dataset.prevCuenta = selectCuenta.value;
+            selectCuenta.disabled = true;
+            selectCuenta.classList.add('select-muteado');
+            if (selectCuenta.value) {
+                selectCuenta.value = '';
+                $(selectCuenta).trigger('change.select2');
+            }
+        }
+
+        function restaurarCuenta(selectCuenta) {
+            if (!selectCuenta) return;
+            selectCuenta.disabled = false;
+            selectCuenta.classList.remove('select-muteado');
+            if (!selectCuenta.value && selectCuenta.dataset.prevCuenta) {
+                selectCuenta.value = selectCuenta.dataset.prevCuenta;
+                $(selectCuenta).trigger('change.select2');
+            }
+        }
+
         function aplicarPagadoVendedor(row, refs, totales) {
 
             const {
                 cbPagadoVendedor,
                 strongMonto,
-                selectCuenta,
                 montoPaquete
             } = refs;
 
@@ -629,12 +653,6 @@
             row.classList.add('bg-pago-directo');
 
             strongMonto.classList.add('muteado');
-
-            if (selectCuenta) {
-                selectCuenta.classList.add('select-muteado');
-                selectCuenta.disabled = true;
-                selectCuenta.value = '';
-            }
 
             totales.directo += montoPaquete;
 
@@ -647,20 +665,13 @@
                 cbCasillero,
                 selectCasillero,
                 cbRegresado,
-                cbRecolectadoSolo,
-                selectCuenta
+                cbRecolectadoSolo
             } = refs;
 
             if (!cbCasillero.checked) {
 
                 if (selectCasillero) {
                     selectCasillero.closest('.casillero-container').classList.remove('active');
-                }
-
-                // restaurar cuenta
-                if (selectCuenta) {
-                    selectCuenta.disabled = false;
-                    selectCuenta.classList.remove('select-muteado');
                 }
 
                 return false;
@@ -680,13 +691,6 @@
             if (cbRecolectadoSolo) {
                 cbRecolectadoSolo.checked = false;
                 cbRecolectadoSolo.disabled = true;
-            }
-
-            // MUTEAR CUENTA
-            if (selectCuenta) {
-                selectCuenta.disabled = true;
-                selectCuenta.classList.add('select-muteado');
-                selectCuenta.value = '';
             }
 
             return true;
@@ -793,6 +797,10 @@
                 // PRIORIDAD 3: CASILLERO
                 const esCasillero = aplicarCasillero(row, refs);
                 const esFallido = refs.cbRegresado?.checked;
+
+                // La cuenta solo se bloquea mientras haya casillero o pago al vendedor.
+                if (esPagado || esCasillero) mutearCuenta(refs.selectCuenta);
+                else restaurarCuenta(refs.selectCuenta);
 
                 if (!esFallido && !esCasillero) {
                     totales.exitosos++;

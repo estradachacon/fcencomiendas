@@ -187,6 +187,7 @@ $routes->group('', ['filter' => 'auth'], function ($routes) {    // Grupo del Da
     $routes->post('tracking-rendicion/save', 'TrackingRendicionController::save');
     $routes->get('tracking-pdf/(:num)', 'TrackingRendicionController::pdf/$1');
     $routes->get('tracking-labels/(:num)', 'TrackingController::labels/$1');
+    $routes->get('tracking-labels-nr', 'TrackingController::labelsNr');
     $routes->get('tracking-label/(:num)',  'TrackingController::labelSingle/$1');
 
     // Módulo de mantenimiento de cuentas

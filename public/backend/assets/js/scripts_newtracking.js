@@ -548,6 +548,19 @@ document.addEventListener("DOMContentLoaded", () => {
         });
         document.getElementById("totalTracking").textContent =
             "$" + total.toFixed(2);
+
+        const contador = document.getElementById("trk-cam-count");
+        if (contador) {
+            const n = Object.keys(paquetesSeleccionados).length;
+            const anterior = parseInt(contador.textContent, 10) || 0;
+            contador.textContent = n;
+            if (n > anterior) {
+                const badge = contador.parentElement;
+                badge.classList.remove("pulse");
+                void badge.offsetWidth; // reinicia la animación
+                badge.classList.add("pulse");
+            }
+        }
     }
 
     // RENDER TABLA PRINCIPAL

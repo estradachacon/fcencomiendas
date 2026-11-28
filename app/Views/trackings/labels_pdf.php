@@ -48,6 +48,7 @@ body { font-family: Arial, Helvetica, sans-serif; }
 <body>
 
 <?php $lastIdx = array_key_last($paquetes); foreach ($paquetes as $idx => $p): ?>
+<!--LBL-->
 <div class="label<?= $idx !== $lastIdx ? ' label-break' : '' ?>">
     <table class="lbl-table">
         <tr>

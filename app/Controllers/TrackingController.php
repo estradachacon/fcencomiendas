@@ -29,7 +29,9 @@ class TrackingController extends BaseController
         $chk = requerirPermiso('ver_tracking');
         if ($chk !== true) return $chk;
 
-        $perPage = 10;
+        $perPageOptions = [10, 25, 50, 100];
+        $perPage = (int) $this->request->getGet('per_page');
+        if (!in_array($perPage, $perPageOptions, true)) $perPage = 10;
         $routeModel = new RouteModel();
         $filter_motorista_id = $this->request->getGet('motorista_id');
         $filter_status = $this->request->getGet('status');
@@ -40,7 +42,6 @@ class TrackingController extends BaseController
 
         $builder = $this->trackingHeaderModel
             ->select('tracking_header.*, users.user_name AS motorista_name, routes.route_name AS route_name')
-            ->select('(SELECT COUNT(*) FROM tracking_details td WHERE td.tracking_header_id = tracking_header.id) AS total_paquetes', false)
             ->join('users', 'users.id = tracking_header.user_id', 'left')
             ->join('routes', 'routes.id = tracking_header.route_id', 'left')
             ->orderBy('tracking_header.date', 'DESC')
@@ -62,6 +63,23 @@ class TrackingController extends BaseController
         $trackings = $builder->paginate($perPage);
         $pager = $this->trackingHeaderModel->pager;
 
+        // Conteos de la página en una sola consulta agrupada: como subconsulta por fila
+        // recorrían tracking_details completa por cada tracking (varios segundos).
+        $conteos = [];
+        $ids = array_map(fn ($t) => (int) $t->id, $trackings);
+        if ($ids) {
+            $rows = db_connect()->table('tracking_details')
+                ->select("tracking_header_id, COUNT(*) AS total, SUM(status = 'no_retirado') AS nr", false)
+                ->whereIn('tracking_header_id', $ids)
+                ->groupBy('tracking_header_id')
+                ->get()->getResult();
+            foreach ($rows as $r) $conteos[(int) $r->tracking_header_id] = $r;
+        }
+        foreach ($trackings as $t) {
+            $t->total_paquetes = (int) ($conteos[(int) $t->id]->total ?? 0);
+            $t->total_nr       = (int) ($conteos[(int) $t->id]->nr ?? 0);
+        }
+
         $userModel = new \App\Models\UserModel();
         $motoristas = $userModel->where('role_id', 4)->findAll();
 
@@ -78,7 +96,9 @@ class TrackingController extends BaseController
             'filter_status' => $filter_status,
             'filter_date_from' => $filter_date_from,
             'filter_date_to' => $filter_date_to,
-            'filter_search_id' => $filter_search_id
+            'filter_search_id' => $filter_search_id,
+            'perPage' => $perPage,
+            'perPageOptions' => $perPageOptions,
         ]);
     }
     public function new()
@@ -186,6 +206,7 @@ class TrackingController extends BaseController
         }
 
         $ruta_id = $this->request->getPost('ruta_id') ?: null;
+        $fechaTracking = $fecha_seguimiento ?: date('Y-m-d');
 
         // Preparar paquetes marcados para reenvío: actualizar su estatus antes del loop principal
         if (!empty($reenvio_paquetes)) {
@@ -200,7 +221,7 @@ class TrackingController extends BaseController
         $idHeader = $headerModel->insert([
             'user_id' => $motorista_id,
             'route_id' => $ruta_id,
-            'date' => $fecha_seguimiento ?: date('Y-m-d'),
+            'date' => $fechaTracking,
             'status' => 'asignado',
             'created_at' => date('Y-m-d H:i:s')
         ]);
@@ -254,12 +275,24 @@ class TrackingController extends BaseController
                 'tracking_id' => $idHeader
             ];
 
+            $notaFecha = '';
             if ($estatus2 === 'reenvio') {
                 $updateData['reenvios'] = $reenviosActuales + 1;
+
+                // El reenvío se entrega el día del nuevo seguimiento.
+                $campoFecha = match ((int) ($paquete['tipo_servicio'] ?? 0)) {
+                    1       => 'fecha_entrega_puntofijo',
+                    2, 3    => 'fecha_entrega_personalizado',
+                    default => null,
+                };
+                if ($campoFecha) {
+                    $updateData[$campoFecha] = $fechaTracking;
+                    $notaFecha = ' (reenvío, entrega ' . esc($paquete[$campoFecha] ?? '—') . ' → ' . esc($fechaTracking) . ')';
+                }
             }
 
             $packageModel->update($pid, $updateData);
-            $paquetesActualizados[] = "ID " . esc($pid) . " → " . esc($estadoInicial);
+            $paquetesActualizados[] = "ID " . esc($pid) . " → " . esc($estadoInicial) . $notaFecha;
         }
 
         $descripcionBitacora = 'Seguimiento **#' . esc($idHeader) . '** creado y asignado al motorista ID ' . esc($motorista_id) . ' (' . count($paquetes) . ' paquetes). Detalles de estado: ' . implode('; ', $paquetesActualizados);
@@ -405,6 +438,43 @@ class TrackingController extends BaseController
 
         $nombre = $soloNr ? "vinetas_NR_tracking_{$id}.pdf" : "vinetas_tracking_{$id}.pdf";
         return \App\Libraries\LabelPdf::response($this->response, $paquetes, $tracking->id, $nombre);
+    }
+
+    // Viñetas de los paquetes no retirados de varios trackings en un solo PDF (?ids=1,2,3).
+    public function labelsNr()
+    {
+        $chk = requerirPermiso('ver_tracking');
+        if ($chk !== true) return $chk;
+
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', explode(',', (string) $this->request->getGet('ids'))),
+            fn ($id) => $id > 0
+        )));
+
+        if (!$ids) {
+            return $this->response->setBody('No se seleccionó ningún tracking.');
+        }
+        if (count($ids) > 100) {
+            return $this->response->setBody('Seleccione como máximo 100 trackings a la vez.');
+        }
+
+        $detailsModel = new TrackingDetailsModel();
+        $paquetes = [];
+        $vistos   = [];
+
+        foreach ($ids as $trackingId) {
+            foreach ($detailsModel->getDetailsWithPackages($trackingId) as $d) {
+                if ($d->status !== 'no_retirado' || isset($vistos[$d->package_id])) continue;
+                $vistos[$d->package_id] = true;
+                $paquetes[] = \App\Libraries\LabelPdf::item((int) $d->package_id, $d->qr_code ?? null, $d->cliente ?? null, $d->vendedor ?? null);
+            }
+        }
+
+        if (!$paquetes) {
+            return $this->response->setBody('Los trackings seleccionados no tienen paquetes no retirados para imprimir.');
+        }
+
+        return \App\Libraries\LabelPdf::response($this->response, $paquetes, implode(', ', $ids), 'vinetas_NR_' . count($ids) . '_trackings.pdf');
     }
 
     public function labelSingle(int $packageId)

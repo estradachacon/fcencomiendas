@@ -52,6 +52,30 @@ class LabelPdf
         return implode('<br>', array_map(fn ($l) => esc($l), $lineas));
     }
 
+    /**
+     * Cada viñeta lleva su QR incrustado: con muchas, el HTML supera pcre.backtrack_limit (1 MB)
+     * y mPDF falla. Se escriben los estilos una vez y luego cada viñeta (marcada con <!--LBL-->) por separado.
+     */
+    private static function escribirPorPartes(\Mpdf\Mpdf $mpdf, string $html): void
+    {
+        $iniStyle = strpos($html, '<style>');
+        $finStyle = strpos($html, '</style>');
+        if ($iniStyle !== false && $finStyle !== false) {
+            $css = substr($html, $iniStyle + 7, $finStyle - $iniStyle - 7);
+            $mpdf->WriteHTML($css, \Mpdf\HTMLParserMode::HEADER_CSS);
+        }
+
+        $partes = explode('<!--LBL-->', $html);
+        array_shift($partes); // cabecera del documento: ya se usó su CSS
+
+        foreach ($partes as $i => $parte) {
+            if ($i === array_key_last($partes)) {
+                $parte = str_replace(['</body>', '</html>'], '', $parte);
+            }
+            $mpdf->WriteHTML($parte, \Mpdf\HTMLParserMode::HTML_BODY);
+        }
+    }
+
     public static function response(ResponseInterface $response, array $paquetes, $titleId, string $filename): ResponseInterface
     {
         $html = view('trackings/labels_pdf', [
@@ -70,7 +94,7 @@ class LabelPdf
             'margin_top'    => 1.5,
             'margin_bottom' => 1.5,
         ]);
-        $mpdf->WriteHTML($html);
+        self::escribirPorPartes($mpdf, $html);
 
         // En celular el PDF se descarga y el visor abre el archivo ya existente si el nombre se repite;
         // un nombre por generación obliga a abrir siempre la versión nueva.

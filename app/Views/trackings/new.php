@@ -272,6 +272,17 @@
     flex-shrink: 0; z-index: 10;
 }
 #trk-cam-topbar span { color: #fff; font-weight: 700; font-size: .95rem; }
+#trk-cam-badge {
+    margin-left: auto; margin-right: 10px;
+    display: flex; align-items: center; gap: 6px;
+    background: #22c55e; color: #fff; border-radius: 20px;
+    padding: 5px 12px; font-size: .82rem; font-weight: 600; white-space: nowrap;
+}
+#trk-cam-badge strong { font-size: 1rem; font-weight: 900; }
+#trk-cam-badge.pulse { animation: trkBadgePulse .5s ease; }
+@keyframes trkBadgePulse {
+    0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); }
+}
 #trk-cam-topbar button {
     background: rgba(255,255,255,.15); color: #fff; border: none;
     border-radius: 8px; padding: 7px 14px; font-weight: 700; cursor: pointer;
@@ -334,7 +345,7 @@
 }
 
 </style>
-<script src="<?= base_url('backend/assets/js/scripts_newtracking.js') ?>?v=20261117"></script>
+<script src="<?= base_url('backend/assets/js/scripts_newtracking.js') ?>?v=20261128"></script>
 <div class="row">
     <div class="col-md-12">
 
@@ -524,6 +535,9 @@
 <div id="trk-cam-overlay">
     <div id="trk-cam-topbar">
         <span><i class="fa fa-qrcode mr-2"></i>Escanear paquete</span>
+        <div id="trk-cam-badge" title="Paquetes agregados al tracking">
+            <i class="fa fa-box"></i> <strong id="trk-cam-count">0</strong> agregados
+        </div>
         <button onclick="trkCerrarCamara()">✕ Cerrar</button>
     </div>
     <div id="trk-cam-view">
