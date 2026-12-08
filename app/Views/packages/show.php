@@ -298,7 +298,7 @@ $fotoURL  = (!empty($fotoFile) && $fotoFile !== 'null')
                                 <button id="btnRevertirPago"
                                     class="btn btn-sm btn-warning tracking-btn w-100"
                                     data-id="<?= $package['id'] ?>">
-                                    <i class="fa-solid fa-rotate-left me-1"></i>Solicitar reversión de Pago
+                                    <i class="fa-solid fa-rotate-left me-1"></i> Solicitar reversión de Pago
                                 </button>
                             <?php endif; ?>
                         </div>
