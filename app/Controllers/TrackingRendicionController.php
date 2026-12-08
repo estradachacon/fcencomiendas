@@ -61,6 +61,50 @@ class TrackingRendicionController extends BaseController
         ]);
     }
 
+    /** Estatus final de un paquete en la rendición (misma regla para validar y para guardar). */
+    private function estatusRendicion($p, array $regresados, array $recolectadosSolo): string
+    {
+        $destinoCount = 1;
+        if ($p->tipo_servicio == 3) {
+            if (!empty($p->destino_personalizado)) $destinoCount++;
+            if (!empty($p->puntofijo_nombre)) $destinoCount++;
+        }
+
+        if (in_array($p->id, $regresados)) {
+            if ($p->tipo_servicio == 3) {
+                return ($destinoCount == 1) ? 'recolecta_fallida' : 'no_retirado';
+            }
+            return 'no_retirado';
+        }
+
+        if ($p->tipo_servicio == 3) {
+            if ($destinoCount == 1) return 'recolectado';
+            return in_array($p->id, $recolectadosSolo) ? 'recolectado' : 'entregado';
+        }
+
+        return 'entregado';
+    }
+
+    /** Dinero que entra por el paquete según su estatus: lo mismo que suma la lógica financiera de save(). */
+    private function montoACobrar($p, string $newStatus): float
+    {
+        $montoPaquete   = floatval($p->monto);
+        $montoVendedor  = ($p->toggle_pago_parcial == 0) ? floatval($p->flete_total) : floatval($p->flete_pagado);
+        $fleteYaRendido = !empty($p->flete_rendido);
+
+        if ($p->tipo_servicio == 3) {
+            $total = 0;
+            if ($newStatus === 'recolectado' && !$fleteYaRendido) $total += $montoVendedor;
+            if ($newStatus === 'entregado') {
+                $total += $montoPaquete;
+                if (!$fleteYaRendido) $total += $montoVendedor;
+            }
+            return round($total, 2);
+        }
+
+        return round($montoPaquete, 2);
+    }
+
     public function save()
     {
         helper(['form', 'bitacora', 'transaction']);
@@ -107,13 +151,62 @@ class TrackingRendicionController extends BaseController
         $userId  = $session->get('user_id');
         $today   = date('Y-m-d');
 
+        // 2.1) COBROS DIVIDIDOS EN VARIAS CUENTAS: se validan todos antes de tocar nada.
+        $splitsPost = $this->request->getPost('split') ?? [];
+        $splits     = [];
+        $errores    = [];
+        if (is_array($splitsPost) && $splitsPost) {
+            $cuentasValidas = array_map('intval', array_column(
+                $db->table('accounts')->select('id')->get()->getResultArray(), 'id'
+            ));
+
+            foreach ($paquetes as $p) {
+                if (empty($splitsPost[$p->id]) || !is_array($splitsPost[$p->id])) continue;
+
+                $sinCobro = in_array($p->package_id, $pagadoVendedor)
+                    || (isset($externalLocations[$p->package_id]) && !empty($externalLocations[$p->package_id]))
+                    || in_array($p->id, $regresados);
+                if ($sinCobro) continue;
+
+                $esperado = $this->montoACobrar($p, $this->estatusRendicion($p, $regresados, $recolectadosSolo));
+                if ($esperado <= 0) continue;
+
+                $lineas = [];
+                $suma   = 0;
+                foreach ($splitsPost[$p->id] as $l) {
+                    $cuenta = (int) ($l['cuenta'] ?? 0);
+                    $monto  = round((float) ($l['monto'] ?? 0), 2);
+                    if (!in_array($cuenta, $cuentasValidas, true) || $monto <= 0) {
+                        $errores[] = "Paquete {$p->package_id}: hay una cuenta sin seleccionar o sin monto.";
+                        continue 2;
+                    }
+                    $lineas[] = ['cuenta' => $cuenta, 'monto' => $monto];
+                    $suma += $monto;
+                }
+
+                if (abs(round($suma, 2) - $esperado) > 0.009) {
+                    $errores[] = "Paquete {$p->package_id}: las cuentas suman $" . number_format($suma, 2)
+                        . " y el cobro es $" . number_format($esperado, 2) . ".";
+                    continue;
+                }
+                $splits[$p->id] = $lineas;
+            }
+        }
+
+        // Sin la tabla, la rendición fallaría a medias (con saldos ya sumados): se corta antes de tocar nada.
+        if ($splits && !$db->tableExists('package_collection_splits')) {
+            $errores[] = 'Falta crear la tabla de cobros divididos (correr php spark migrate).';
+        }
+
+        if ($errores) {
+            return redirect()->back()->with('error', 'No se guardó la rendición. ' . implode(' ', $errores));
+        }
+
+        $splitModel = new \App\Models\PackageCollectionSplitModel();
         $paquetesModificados = [];
 
         // 3) LOOP PRINCIPAL
         foreach ($paquetes as $p) {
-
-            // A) CONTAR DESTINOS (solo servicio 3)
-            $destinoCount = 1;
 
             $esCasillero = isset($externalLocations[$p->package_id]) && !empty($externalLocations[$p->package_id]);
             $esPagado = in_array($p->package_id, $pagadoVendedor);
@@ -181,37 +274,8 @@ class TrackingRendicionController extends BaseController
                 continue;
             }
 
-            // Contar destinos personalizados y punto fijo para servicio 3
-            if ($p->tipo_servicio == 3) {
-                if (!empty($p->destino_personalizado)) $destinoCount++;
-                if (!empty($p->puntofijo_nombre)) $destinoCount++;
-            }
-
             // DETERMINAR ESTATUS
-            if (in_array($p->id, $regresados)) {
-
-                if ($p->tipo_servicio == 3) {
-                    $newStatus = ($destinoCount == 1)
-                        ? 'recolecta_fallida'
-                        : 'no_retirado';
-                } else {
-                    $newStatus = 'no_retirado';
-                }
-            } else {
-
-                if ($p->tipo_servicio == 3) {
-
-                    if ($destinoCount == 1) {
-                        $newStatus = 'recolectado';
-                    } else {
-                        $newStatus = in_array($p->id, $recolectadosSolo)
-                            ? 'recolectado'
-                            : 'entregado';
-                    }
-                } else {
-                    $newStatus = 'entregado';
-                }
-            }
+            $newStatus = $this->estatusRendicion($p, $regresados, $recolectadosSolo);
 
             // C) UPDATE DEL PAQUETE
             $updateData = ['estatus' => $newStatus];
@@ -239,6 +303,39 @@ class TrackingRendicionController extends BaseController
 
             // D) NO COBRAR SI REGRESADO
             if (in_array($p->id, $regresados)) {
+                continue;
+            }
+
+            // D.1) COBRO DIVIDIDO: cada cuenta recibe su parte; los demás paquetes siguen el flujo de siempre.
+            if (isset($splits[$p->id])) {
+                $lineas = $splits[$p->id];
+                $n = count($lineas);
+                usort($lineas, fn ($a, $b) => $b['monto'] <=> $a['monto']);
+
+                // pago_cuenta conserva la cuenta principal (la de mayor monto) para lo que ya la muestra.
+                $packageModel->update($p->package_id, ['pago_cuenta' => $lineas[0]['cuenta']]);
+
+                foreach ($lineas as $i => $l) {
+                    $sumarSaldo($l['cuenta'], $l['monto']);
+                    registrarEntrada(
+                        $l['cuenta'],
+                        $l['monto'],
+                        'Cobro dividido del paquete (' . ($i + 1) . "/$n)",
+                        "Paquete {$p->package_id} | Tracking {$trackingId}",
+                        $trackingId
+                    );
+                    $splitModel->insert([
+                        'package_id'         => $p->package_id,
+                        'tracking_header_id' => $trackingId,
+                        'tracking_detail_id' => $p->id,
+                        'account_id'         => $l['cuenta'],
+                        'monto'              => $l['monto'],
+                        'user_id'            => session('id'),
+                        'created_at'         => date('Y-m-d H:i:s'),
+                    ]);
+                }
+
+                $paquetesModificados[] = "ID {$p->package_id} → cobro dividido en $n cuentas";
                 continue;
             }
 

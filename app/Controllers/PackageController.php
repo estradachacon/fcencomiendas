@@ -227,7 +227,8 @@ class PackageController extends BaseController
         return view('packages/show', [
             'package'           => $package,
             'trackingHistory'   => $trackingHistory,
-            'solicitudPendiente' => $solicitudPendiente
+            'solicitudPendiente' => $solicitudPendiente,
+            'cobrosDivididos'   => (new \App\Models\PackageCollectionSplitModel())->porPaquete((int) $id),
         ]);
     }
 

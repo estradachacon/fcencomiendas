@@ -104,6 +104,34 @@
     .stat-primary {
         color: #0d6efd;
     }
+
+    /* ── Cobro dividido en varias cuentas ── */
+    .cuenta-cell { min-width: 170px; }
+    .split-btn { font-size: 12px; text-decoration: none !important; }
+    .split-resumen:empty { display: none; }
+    .split-resumen { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .split-chip {
+        display: inline-block; background: #eef2ff; border: 1px solid #c7d4f5; color: #1d2744;
+        border-radius: 12px; padding: 1px 8px; font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .split-acciones { width: 100%; font-size: 11px; }
+    .split-acciones a { cursor: pointer; margin-right: 8px; }
+    .split-linea { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .split-linea select { flex: 1 1 auto; min-width: 0; }
+    .split-linea input { width: 120px; flex: 0 0 120px; text-align: right; }
+    .split-titulo   { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #6c757d; font-weight: 600; }
+    #splitCliente   { font-weight: 700; margin: 2px 0 0; line-height: 1.2; }
+    .split-vendedor { font-size: 13px; color: #6c757d; }
+    .split-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+    .split-stat {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 8px 4px; border-radius: 8px; background: #f8f9fa; border: 1px solid #eef0f3;
+    }
+    .split-stat b    { font-size: 1.05rem; font-weight: 800; color: #1d2744; line-height: 1.2; }
+    .split-stat span { font-size: 10px; text-transform: uppercase; letter-spacing: .4px; color: #8a94a6; margin-top: 2px; }
+    #splitRestanteBox.ok  b { color: #1e9e57; }
+    #splitRestanteBox.bad b { color: #d97706; }
+    .split-estado { margin-top: 10px; font-size: 12px; color: #8a94a6; min-height: 18px; }
 </style>
 <div class="row">
     <div class="col-md-12">
@@ -113,6 +141,11 @@
                 <h4>Rendición del motorista: <?= esc($motoristaNombre) ?></h4>
             </div>
             <div class="card-body">
+                <?php if (session()->getFlashdata('error')): ?>
+                    <div class="alert alert-danger">
+                        <i class="fa-solid fa-triangle-exclamation mr-1"></i><?= esc(session()->getFlashdata('error')) ?>
+                    </div>
+                <?php endif; ?>
                 <form method="post"
                     action="<?= base_url('tracking-rendicion/save') ?>"
                     onsubmit="return confirmarRendicion(event);">
@@ -235,6 +268,10 @@
                                 }
                                 ?>
                                 <tr class="paquete-row <?= $rowClass ?>" title="<?= $tooltip ?>"
+                                    data-detail="<?= $p->id ?>"
+                                    data-pkg="<?= $p->package_id ?>"
+                                    data-cliente="<?= esc($p->cliente ?? '') ?>"
+                                    data-vendedor="<?= esc($p->vendedor ?? '') ?>"
                                     data-tipo="<?= $p->tipo_servicio ?>"
                                     data-destinos="<?= $destinoCount ?>"
                                     data-monto="<?= $p->monto ?>"
@@ -324,10 +361,18 @@
 
                                         <?php endif; ?>
                                     </td>
-                                    <td>
-                                        <select name="cuenta_asignada[<?= $p->id ?>]"
-                                            class="form-control select2-account">
-                                        </select>
+                                    <td class="cuenta-cell">
+                                        <div class="cuenta-unica">
+                                            <select name="cuenta_asignada[<?= $p->id ?>]"
+                                                class="form-control select2-account">
+                                            </select>
+                                        </div>
+                                        <div class="split-resumen"></div>
+                                        <div class="split-inputs"></div>
+                                        <button type="button" class="btn btn-link btn-sm p-0 mt-1 split-btn"
+                                            title="Repartir el cobro de este paquete entre varias cuentas">
+                                            Dividir cobro
+                                        </button>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -393,6 +438,38 @@
                         Guardar rendición
                     </button>
                 </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: dividir el cobro de un paquete en varias cuentas -->
+<div class="modal fade" id="modalSplit" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <div class="split-titulo">Dividir cobro</div>
+                    <h5 class="modal-title" id="splitCliente"></h5>
+                    <div class="split-vendedor" id="splitVendedor"></div>
+                </div>
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="split-stats">
+                    <div class="split-stat"><b id="splitTotal">$0.00</b><span>Total</span></div>
+                    <div class="split-stat"><b id="splitAsignado">$0.00</b><span>Asignado</span></div>
+                    <div class="split-stat" id="splitRestanteBox"><b id="splitRestante">$0.00</b><span>Restante</span></div>
+                </div>
+                <div id="splitLineas"></div>
+                <button type="button" id="splitAdd" class="btn btn-sm btn-outline-primary">
+                    <i class="fa-solid fa-plus"></i> Agregar cuenta
+                </button>
+                <div id="splitEstado" class="split-estado"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancelar</button>
+                <button type="button" id="splitGuardar" class="btn btn-primary">Aplicar división</button>
             </div>
         </div>
     </div>
@@ -558,6 +635,65 @@
 <script>
     document.addEventListener('DOMContentLoaded', function() {
 
+        /* ───────── Cobro dividido en varias cuentas ───────── */
+        const splits = new Map(); // detail_id => [{cuenta, nombre, monto}]
+        const centavos = v => Math.round((Number(v) || 0) * 100);
+        const fmt = v => '$' + (Number(v) || 0).toFixed(2);
+
+        // Misma regla que montoACobrar() en TrackingRendicionController.
+        function montoACobrarFila(row) {
+            if (row.querySelector('.regresado-checkbox')?.checked) return 0;
+            if (row.querySelector('.casillero-checkbox')?.checked) return 0;
+            if (row.querySelector('.pagado-vendedor-checkbox')?.checked) return 0;
+
+            const monto = Number(row.dataset.monto) || 0;
+            const flete = parseInt(row.dataset.toggle) === 0 ?
+                (Number(row.dataset.fleteTotal) || 0) :
+                (Number(row.dataset.fletePagado) || 0);
+            const fleteRendido = parseInt(row.dataset.fleteRendido) === 1;
+
+            if (parseInt(row.dataset.tipo) === 3) {
+                const soloRecolecta = parseInt(row.dataset.destinos) === 1 ||
+                    row.querySelector('.recolectado-solo-checkbox')?.checked;
+                if (soloRecolecta) return fleteRendido ? 0 : centavos(flete) / 100;
+                return centavos(monto + (fleteRendido ? 0 : flete)) / 100;
+            }
+            return centavos(monto) / 100;
+        }
+
+        function renderSplit(row) {
+            const det = row.dataset.detail;
+            const sp = splits.get(det);
+            const unica = row.querySelector('.cuenta-unica');
+            const resumen = row.querySelector('.split-resumen');
+            const inputs = row.querySelector('.split-inputs');
+            resumen.innerHTML = '';
+            inputs.innerHTML = '';
+            unica.style.display = sp ? 'none' : '';
+            if (!sp) return;
+
+            sp.forEach((l, i) => {
+                const chip = document.createElement('span');
+                chip.className = 'split-chip';
+                chip.textContent = l.nombre + ' ' + fmt(l.monto);
+                resumen.appendChild(chip);
+
+                ['cuenta', 'monto'].forEach(campo => {
+                    const inp = document.createElement('input');
+                    inp.type = 'hidden';
+                    inp.name = 'split[' + det + '][' + i + '][' + campo + ']';
+                    inp.value = campo === 'cuenta' ? l.cuenta : l.monto.toFixed(2);
+                    inputs.appendChild(inp);
+                });
+            });
+
+            const acciones = document.createElement('div');
+            acciones.className = 'split-acciones';
+            acciones.innerHTML = '<a class="split-editar text-primary"><i class="fa-solid fa-pen"></i> Editar</a>' +
+                '<a class="split-quitar text-danger"><i class="fa-solid fa-xmark"></i> Quitar</a>';
+            resumen.appendChild(acciones);
+        }
+
         function setMuteMonto(strongMonto, estado) {
             if (!strongMonto) return;
 
@@ -712,6 +848,17 @@
 
             strongMonto.classList.remove('muteado');
 
+            // Cobro dividido: cada parte cuenta según su cuenta (1 = efectivo).
+            const split = splits.get(row.dataset.detail);
+            if (split) {
+                split.forEach(l => {
+                    if (l.cuenta === 1) totales.efectivo += l.monto;
+                    else totales.otras += l.monto;
+                });
+                row.classList.add('bg-success-light');
+                return;
+            }
+
             if (tipo === 3) {
 
                 subtotal += montoPaquete;
@@ -750,8 +897,22 @@
                 totalPaquetes: 0
             };
 
+            let divisionesQuitadas = 0;
+
             document.querySelectorAll('.paquete-row').forEach(row => {
                 totales.totalPaquetes++;
+
+                // Si el monto a cobrar cambió (fallido, casillero, pagó al vendedor...), la división ya no cuadra.
+                const cobro = montoACobrarFila(row);
+                const sp = splits.get(row.dataset.detail);
+                if (sp && centavos(sp.reduce((a, l) => a + l.monto, 0)) !== centavos(cobro)) {
+                    splits.delete(row.dataset.detail);
+                    renderSplit(row);
+                    divisionesQuitadas++;
+                }
+                row.querySelector('.split-btn').style.display =
+                    (cobro > 0 && !splits.has(row.dataset.detail)) ? '' : 'none';
+
                 row.classList.remove(
                     'bg-warning',
                     'bg-danger-light',
@@ -827,7 +988,145 @@
             document.getElementById('total-pagado-vendedor').innerText = totales.pagadoVendedor;
             document.getElementById('total-exitosos').innerText = totales.exitosos;
             document.getElementById('total-paquetes').innerText = totales.totalPaquetes;
+
+            if (divisionesQuitadas > 0) {
+                Swal.fire({
+                    toast: true, position: 'top-end', icon: 'info', timer: 3500, showConfirmButton: false,
+                    title: 'Se quitó la división de cobro: el monto del paquete cambió.'
+                });
+            }
         }
+
+        /* ───────── Modal para dividir el cobro ───────── */
+        let cuentasCache = null;
+        let filaSplit = null;
+        let totalSplit = 0;
+        const lineasEl = document.getElementById('splitLineas');
+        const estadoEl = document.getElementById('splitEstado');
+        const btnGuardarSplit = document.getElementById('splitGuardar');
+
+        async function cargarCuentas() {
+            if (cuentasCache) return cuentasCache;
+            const r = await fetch('<?= base_url('accounts-list') ?>');
+            cuentasCache = (await r.json()).map(c => ({ id: Number(c.id), name: c.name }));
+            return cuentasCache;
+        }
+
+        function agregarLinea(cuenta, monto) {
+            const div = document.createElement('div');
+            div.className = 'split-linea';
+
+            const sel = document.createElement('select');
+            sel.className = 'form-control form-control-sm split-cuenta';
+            sel.add(new Option('Seleccione cuenta…', ''));
+            cuentasCache.forEach(c => sel.add(new Option(c.name, c.id)));
+            sel.value = cuenta ? String(cuenta) : '';
+
+            const inp = document.createElement('input');
+            inp.type = 'number'; inp.step = '0.01'; inp.min = '0.01';
+            inp.className = 'form-control form-control-sm split-monto';
+            inp.placeholder = '0.00';
+            if (monto) inp.value = Number(monto).toFixed(2);
+
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'btn btn-sm btn-outline-danger split-del';
+            del.innerHTML = '<i class="fa-solid fa-trash"></i>';
+            del.title = 'Quitar cuenta';
+
+            div.append(sel, inp, del);
+            lineasEl.appendChild(div);
+        }
+
+        // Devuelve las líneas si la división es válida; si no, null. Actualiza el aviso del modal.
+        function validarSplit() {
+            const lineas = [...lineasEl.querySelectorAll('.split-linea')].map(d => {
+                const sel = d.querySelector('.split-cuenta');
+                return {
+                    cuenta: Number(sel.value) || 0,
+                    nombre: sel.value ? sel.options[sel.selectedIndex].text : '',
+                    monto: centavos(d.querySelector('.split-monto').value) / 100
+                };
+            });
+            const asignado = lineas.reduce((a, l) => a + l.monto, 0);
+            const restante = (centavos(totalSplit) - centavos(asignado)) / 100;
+            const cuentas = lineas.map(l => l.cuenta).filter(Boolean);
+
+            let error = '';
+            if (lineas.length < 2) error = 'Agregue al menos dos cuentas para dividir el cobro.';
+            else if (lineas.some(l => !l.cuenta)) error = 'Seleccione la cuenta en todas las líneas.';
+            else if (new Set(cuentas).size !== cuentas.length) error = 'Hay una cuenta repetida.';
+            else if (lineas.some(l => l.monto <= 0)) error = 'Todas las cuentas deben tener un monto mayor a 0.';
+            else if (restante !== 0) error = restante > 0 ? 'Falta asignar ' + fmt(restante) + '.' : 'Se pasó por ' + fmt(-restante) + '.';
+
+            document.getElementById('splitAsignado').textContent = fmt(asignado);
+            document.getElementById('splitRestante').textContent = fmt(restante);
+            document.getElementById('splitRestanteBox').className = 'split-stat ' + (restante === 0 ? 'ok' : 'bad');
+            estadoEl.textContent = error;
+            btnGuardarSplit.disabled = !!error;
+            return error ? null : lineas;
+        }
+
+        async function abrirSplit(row) {
+            totalSplit = montoACobrarFila(row);
+            if (totalSplit <= 0) return;
+            filaSplit = row;
+            await cargarCuentas();
+
+            document.getElementById('splitCliente').textContent = row.dataset.cliente || ('Paquete #' + row.dataset.pkg);
+            document.getElementById('splitVendedor').textContent = row.dataset.vendedor ? 'Vendedor: ' + row.dataset.vendedor : '';
+            document.getElementById('splitTotal').textContent = fmt(totalSplit);
+            lineasEl.innerHTML = '';
+
+            const actual = splits.get(row.dataset.detail);
+            if (actual) {
+                actual.forEach(l => agregarLinea(l.cuenta, l.monto));
+            } else {
+                // Arranca con la cuenta que ya tenía la fila por el total, y una segunda vacía.
+                const cuentaFila = Number(row.querySelector('.select2-account')?.value) || 1;
+                agregarLinea(cuentaFila, totalSplit);
+                agregarLinea('', '');
+            }
+            validarSplit();
+            $('#modalSplit').modal('show');
+        }
+
+        document.getElementById('splitAdd').addEventListener('click', () => {
+            const asignado = [...lineasEl.querySelectorAll('.split-monto')].reduce((a, i) => a + (centavos(i.value) / 100), 0);
+            const restante = (centavos(totalSplit) - centavos(asignado)) / 100;
+            agregarLinea('', restante > 0 ? restante : '');
+            validarSplit();
+        });
+        lineasEl.addEventListener('input', validarSplit);
+        lineasEl.addEventListener('change', validarSplit);
+        lineasEl.addEventListener('click', e => {
+            const del = e.target.closest('.split-del');
+            if (!del) return;
+            del.closest('.split-linea').remove();
+            validarSplit();
+        });
+
+        btnGuardarSplit.addEventListener('click', () => {
+            const lineas = validarSplit();
+            if (!lineas || !filaSplit) return;
+            splits.set(filaSplit.dataset.detail, lineas);
+            renderSplit(filaSplit);
+            $('#modalSplit').modal('hide');
+            actualizarEstadoYTotal();
+        });
+
+        // Botón "Dividir" y acciones "Editar" / "Quitar" de cada fila.
+        document.addEventListener('click', e => {
+            const row = e.target.closest('.paquete-row');
+            if (!row) return;
+            if (e.target.closest('.split-btn') || e.target.closest('.split-editar')) {
+                abrirSplit(row);
+            } else if (e.target.closest('.split-quitar')) {
+                splits.delete(row.dataset.detail);
+                renderSplit(row);
+                actualizarEstadoYTotal();
+            }
+        });
 
         actualizarEstadoYTotal();
 

@@ -38,6 +38,19 @@ function tkCats($d) {
     return implode(' ', $c);
 }
 
+// Cuenta del cobro: la única de siempre, o cada parte si el cobro se dividió en la rendición.
+function tkCuenta($d, array $cobrosDivididos): string {
+    $partes = $cobrosDivididos[(int) $d->id] ?? [];
+    if (!$partes) return esc($d->cuenta_nombre ?? '—');
+
+    $html = '<div class="tk-split">';
+    foreach ($partes as $p) {
+        $html .= '<span class="tk-split-chip">' . esc($p['cuenta_nombre'] ?? ('Cuenta #' . $p['account_id']))
+               . ' <b>$' . number_format((float) $p['monto'], 2) . '</b></span>';
+    }
+    return $html . '</div>';
+}
+
 function fmtMonto($v) {
     return $v === null ? '<span class="text-muted small">—</span>' : '$' . number_format($v, 2);
 }
@@ -92,6 +105,16 @@ button.stat-card:hover  { transform: translateY(-1px); box-shadow: 0 4px 12px rg
 button.stat-card:focus  { outline: none; }
 button.stat-card.active { background: #eef2ff; box-shadow: 0 0 0 2px #3a5298 inset, 0 2px 8px rgba(0,0,0,.07); }
 .pkg-filter-empty { display: none; }
+
+/* Cobro dividido en varias cuentas */
+.tk-split { display: flex; flex-wrap: wrap; gap: 3px; }
+.ptc-val .tk-split { justify-content: flex-end; }
+.tk-split-chip {
+    display: inline-block; white-space: nowrap;
+    background: #eef2ff; border: 1px solid #c7d4f5; color: #1d2744;
+    border-radius: 12px; padding: 1px 8px; font-size: 11px; font-weight: 600;
+}
+.tk-split-chip b { font-weight: 800; }
 .stat-num  { font-size: 1.9rem; font-weight: 900; line-height: 1; }
 .stat-lbl  { font-size: .7rem; color: #888; text-transform: uppercase; letter-spacing: .5px; margin-top: 4px; }
 
@@ -307,7 +330,7 @@ button.stat-card.active { background: #eef2ff; box-shadow: 0 0 0 2px #3a5298 ins
                                 $<?= number_format($d->monto, 2) ?>
                             <?php endif; ?>
                         </td>
-                        <td class="text-muted"><?= esc($d->cuenta_nombre ?? '—') ?></td>
+                        <td class="text-muted"><?= tkCuenta($d, $cobrosDivididos ?? []) ?></td>
                     </tr>
                     <?php if (!empty($d->note)): ?>
                         <tr class="pkg-filterable" data-cats="<?= $cats ?>">
@@ -362,8 +385,8 @@ button.stat-card.active { background: #eef2ff; box-shadow: 0 0 0 2px #3a5298 ins
                         <?= (empty($d->monto) || $d->monto == 0) ? '<span class="text-danger">Cancelado</span>' : '$'.number_format($d->monto,2) ?>
                     </span>
                 </div>
-                <?php if (!empty($d->cuenta_nombre)): ?>
-                    <div class="ptc-row"><span class="ptc-lbl">Cuenta</span><span class="ptc-val"><?= esc($d->cuenta_nombre) ?></span></div>
+                <?php if (!empty($d->cuenta_nombre) || !empty($cobrosDivididos[(int) $d->id])): ?>
+                    <div class="ptc-row"><span class="ptc-lbl">Cuenta</span><span class="ptc-val"><?= tkCuenta($d, $cobrosDivididos ?? []) ?></span></div>
                 <?php endif; ?>
                 <?php if (!empty($d->note)): ?>
                     <div class="ptc-note"><i class="fa-solid fa-comment-dots"></i> <?= esc($d->note) ?></div>

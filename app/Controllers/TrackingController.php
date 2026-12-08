@@ -322,7 +322,8 @@ class TrackingController extends BaseController
 
         return view('trackings/show', [
             'tracking' => $tracking,
-            'detalles' => $detalles
+            'detalles' => $detalles,
+            'cobrosDivididos' => (new \App\Models\PackageCollectionSplitModel())->porTracking((int) $id),
         ]);
     }
     public function paquetesPorRuta($rutaId)

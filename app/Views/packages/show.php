@@ -227,6 +227,8 @@ $fotoURL  = (!empty($fotoFile) && $fotoFile !== 'null')
                         <span class="d-val">
                             <?php if (!empty($package['cliente_pago_directo'])): ?>
                                 <span class="text-muted small">Pagado directo al vendedor</span>
+                            <?php elseif (!empty($cobrosDivididos)): ?>
+                                <span class="badge badge-primary">Dividido en <?= count($cobrosDivididos) ?> cuentas</span>
                             <?php elseif (!empty($package['pago_cuenta_nombre'])): ?>
                                 <span class="badge badge-info"><?= esc($package['pago_cuenta_nombre']) ?></span>
                             <?php else: ?>
@@ -234,6 +236,38 @@ $fotoURL  = (!empty($fotoFile) && $fotoFile !== 'null')
                             <?php endif; ?>
                         </span>
                     </div>
+
+                    <?php if (!empty($cobrosDivididos)): ?>
+                    <div class="d-row" style="display:block;">
+                        <span class="d-lbl d-block mb-1">Detalle del cobro dividido</span>
+                        <table class="table table-sm table-bordered mb-0" style="font-size:.8rem;">
+                            <thead class="thead-light">
+                                <tr><th>Cuenta</th><th class="text-right">Monto</th><th>Tracking</th><th>Fecha</th></tr>
+                            </thead>
+                            <tbody>
+                                <?php $sumaCobros = 0; foreach ($cobrosDivididos as $c): $sumaCobros += (float) $c['monto']; ?>
+                                    <tr>
+                                        <td><?= esc($c['cuenta_nombre'] ?? ('Cuenta #' . $c['account_id'])) ?></td>
+                                        <td class="text-right">$<?= number_format((float) $c['monto'], 2) ?></td>
+                                        <td>
+                                            <?php if (!empty($c['tracking_header_id'])): ?>
+                                                <a href="<?= base_url('tracking/' . $c['tracking_header_id']) ?>">#<?= esc($c['tracking_header_id']) ?></a>
+                                            <?php else: ?>—<?php endif; ?>
+                                        </td>
+                                        <td class="text-nowrap"><?= esc(date('d/m/Y H:i', strtotime($c['created_at']))) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                            <tfoot>
+                                <tr class="font-weight-bold">
+                                    <td>Total</td>
+                                    <td class="text-right">$<?= number_format($sumaCobros, 2) ?></td>
+                                    <td colspan="2"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    <?php endif; ?>
 
                     <?php if (!empty($package['fecha_remu'])): ?>
                     <div class="d-row">
